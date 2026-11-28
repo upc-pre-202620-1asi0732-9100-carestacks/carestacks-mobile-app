@@ -3,8 +3,11 @@ import 'package:flutter/material.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/theme.dart';
 import '../../../core/widgets/widgets.dart';
+import '../../../core/config/api_config.dart';
+import '../data/agenda/agenda_bindings.dart';
 import '../data/caregiver_models.dart';
 import '../data/caregiver_repository.dart';
+import 'agenda_debug_page.dart';
 import 'caregiver_agenda_page.dart';
 import 'caregiver_diary_page.dart';
 import 'caregiver_documents_page.dart';
@@ -16,10 +19,12 @@ class CaregiverMainPage extends StatefulWidget {
   const CaregiverMainPage({
     super.key,
     required this.repository,
+    required this.bindings,
     required this.onLoggedOut,
   });
 
   final CaregiverRepository repository;
+  final AgendaBindings bindings;
   final VoidCallback onLoggedOut;
 
   @override
@@ -135,6 +140,14 @@ class _CaregiverMainPageState extends State<CaregiverMainPage> {
     widget.onLoggedOut();
   }
 
+  void _openAudit() {
+    final auditLog = widget.bindings.auditLog;
+    if (!ApiConfig.useFake || auditLog == null) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => AgendaDebugPage(auditLog: auditLog)),
+    );
+  }
+
   void _openNotifications() {
     final dashboard = _dashboard;
     if (dashboard == null) return;
@@ -207,6 +220,7 @@ class _CaregiverMainPageState extends State<CaregiverMainPage> {
                   onPatientSelected: _selectPatient,
                   onLogout: _logout,
                   onNotificationsPressed: _openNotifications,
+                  onOpenAudit: ApiConfig.useFake ? _openAudit : null,
                 ),
               ],
             ),
