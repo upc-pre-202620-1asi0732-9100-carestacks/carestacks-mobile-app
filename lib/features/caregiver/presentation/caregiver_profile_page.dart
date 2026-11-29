@@ -11,12 +11,14 @@ class CaregiverProfilePage extends StatelessWidget {
     required this.onPatientSelected,
     required this.onLogout,
     required this.onNotificationsPressed,
+    this.onOpenAudit,
   });
 
   final CaregiverDashboardData dashboard;
   final Future<void> Function(String patientId) onPatientSelected;
   final VoidCallback onLogout;
   final VoidCallback onNotificationsPressed;
+  final VoidCallback? onOpenAudit;
 
   @override
   Widget build(BuildContext context) {
@@ -118,6 +120,14 @@ class CaregiverProfilePage extends StatelessWidget {
                   const SizedBox(height: 14),
                 ],
               const SizedBox(height: 16),
+              if (onOpenAudit != null) ...[
+                CareActionTile(
+                  icon: Icons.fact_check_outlined,
+                  label: 'Auditoría local',
+                  onTap: onOpenAudit!,
+                ),
+                const SizedBox(height: 14),
+              ],
               CareActionTile(
                 icon: Icons.logout,
                 label: 'Cerrar sesión',

@@ -5,6 +5,7 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/network/care_connect_api_client.dart';
 import '../../../core/theme/theme.dart';
 import '../../../core/widgets/widgets.dart';
+import '../../caregiver/data/agenda/agenda_bindings.dart';
 import '../../caregiver/data/caregiver_repository.dart';
 import '../../caregiver/presentation/caregiver_main_page.dart';
 import '../data/session_manager.dart';
@@ -18,6 +19,7 @@ class CaregiverAuthGate extends StatefulWidget {
 
 class _CaregiverAuthGateState extends State<CaregiverAuthGate> {
   CaregiverRepository? _repository;
+  AgendaBindings? _bindings;
   bool _loading = true;
 
   @override
@@ -28,14 +30,16 @@ class _CaregiverAuthGateState extends State<CaregiverAuthGate> {
 
   Future<void> _bootstrap() async {
     final preferences = await SharedPreferences.getInstance();
+    final sessionManager = SessionManager(preferences);
     final repository = CaregiverRepository(
       apiClient: CareConnectApiClient(),
-      sessionManager: SessionManager(preferences),
+      sessionManager: sessionManager,
       preferences: preferences,
     );
     if (!mounted) return;
     setState(() {
       _repository = repository;
+      _bindings = AgendaBindings.create(sessionManager);
       _loading = false;
     });
   }
@@ -43,7 +47,8 @@ class _CaregiverAuthGateState extends State<CaregiverAuthGate> {
   @override
   Widget build(BuildContext context) {
     final repository = _repository;
-    if (_loading || repository == null) {
+    final bindings = _bindings;
+    if (_loading || repository == null || bindings == null) {
       return const Scaffold(
         backgroundColor: AppColors.background,
         body: Center(child: CircularProgressIndicator()),
@@ -53,6 +58,7 @@ class _CaregiverAuthGateState extends State<CaregiverAuthGate> {
     if (repository.session.hasCaregiverSession) {
       return CaregiverMainPage(
         repository: repository,
+        bindings: bindings,
         onLoggedOut: () => setState(() {}),
       );
     }
