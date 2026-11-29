@@ -140,6 +140,9 @@ class HttpSyncChannel implements SyncChannel {
   Stream<SyncObservation> watch() async* {
     yield await current();
   }
+
+  @override
+  Stream<AgendaEvent> get agendaEvents => const Stream<AgendaEvent>.empty();
 }
 
 class HttpNotificationPrefsRepository implements NotificationPrefsRepository {

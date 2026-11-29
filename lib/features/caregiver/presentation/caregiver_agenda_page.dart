@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/network/api_exception.dart';
@@ -13,6 +15,8 @@ class CaregiverAgendaPage extends StatefulWidget {
   const CaregiverAgendaPage({
     super.key,
     required this.dashboard,
+    required this.syncChannel,
+    required this.onSyncObservation,
     required this.variantForCircle,
     required this.onConfirmEvent,
     required this.onResolveEvent,
@@ -22,6 +26,8 @@ class CaregiverAgendaPage extends StatefulWidget {
   });
 
   final CaregiverDashboardData dashboard;
+  final SyncChannel syncChannel;
+  final ValueChanged<SyncObservation> onSyncObservation;
   final Future<Variant> Function(String circleId) variantForCircle;
   final Future<void> Function(String eventId) onConfirmEvent;
   final Future<void> Function(String eventId, ResolveReason reason)
@@ -37,6 +43,10 @@ class CaregiverAgendaPage extends StatefulWidget {
 class _CaregiverAgendaPageState extends State<CaregiverAgendaPage> {
   late DateTime _visibleMonth;
   late DateTime _selectedDate;
+  final Map<String, String> _remoteStatuses = {};
+  StreamSubscription<AgendaEvent>? _agendaEventsSubscription;
+  StreamSubscription<SyncObservation>? _syncSubscription;
+  SyncState? _lastSyncState;
 
   @override
   void initState() {
@@ -44,13 +54,65 @@ class _CaregiverAgendaPageState extends State<CaregiverAgendaPage> {
     final today = DateTime.now();
     _selectedDate = DateTime(today.year, today.month, today.day);
     _visibleMonth = DateTime(today.year, today.month);
+    _listenToSyncChannel();
+  }
+
+  @override
+  void didUpdateWidget(covariant CaregiverAgendaPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.dashboard.activePatient?.patientId !=
+        widget.dashboard.activePatient?.patientId) {
+      _remoteStatuses.clear();
+    }
+    if (oldWidget.syncChannel != widget.syncChannel) {
+      _agendaEventsSubscription?.cancel();
+      _syncSubscription?.cancel();
+      _lastSyncState = null;
+      _listenToSyncChannel();
+    }
+  }
+
+  void _listenToSyncChannel() {
+    _agendaEventsSubscription = widget.syncChannel.agendaEvents.listen((event) {
+      if (!mounted ||
+          !widget.dashboard.events.any((item) => item.id == event.eventId)) {
+        return;
+      }
+      setState(() => _remoteStatuses[event.eventId] = event.status);
+    });
+    _syncSubscription = widget.syncChannel.watch().listen((observation) {
+      final reconnected =
+          _lastSyncState != null &&
+          _lastSyncState != SyncState.online &&
+          observation.state == SyncState.online;
+      _lastSyncState = observation.state;
+      widget.onSyncObservation(observation);
+      if (reconnected) {
+        setState(_remoteStatuses.clear);
+        unawaited(widget.onRefresh());
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _agendaEventsSubscription?.cancel();
+    _syncSubscription?.cancel();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final patient = widget.dashboard.activePatient;
-    final events = [...widget.dashboard.events]
-      ..sort((a, b) => (a.startAt ?? '').compareTo(b.startAt ?? ''));
+    final events =
+        widget.dashboard.events
+            .map(
+              (event) => event.copyWith(
+                status: _remoteStatuses[event.id] ?? event.status,
+              ),
+            )
+            .toList()
+          ..sort((a, b) => (a.startAt ?? '').compareTo(b.startAt ?? ''));
     final selectedEvents = events.where((event) {
       return _sameDay(CareDateFormatters.parse(event.startAt), _selectedDate);
     }).toList();

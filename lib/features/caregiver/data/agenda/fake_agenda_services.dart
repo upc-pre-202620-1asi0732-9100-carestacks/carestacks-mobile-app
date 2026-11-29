@@ -221,11 +221,27 @@ class FakeSyncChannel implements SyncChannel {
   final DateTime Function() _clock;
   final StreamController<SyncObservation> _controller =
       StreamController<SyncObservation>.broadcast();
+  final StreamController<AgendaEvent> _agendaEventController =
+      StreamController<AgendaEvent>.broadcast();
   SyncObservation _current;
 
   void publish(SyncState state) {
     _current = SyncObservation(state: state, observedAt: _clock().toUtc());
     _controller.add(_current);
+  }
+
+  void publishAgendaEvent(AgendaEvent event) {
+    _agendaEventController.add(event);
+  }
+
+  void simulateRemoteConfirmation(String eventId) {
+    publishAgendaEvent(
+      AgendaEvent(
+        eventId: eventId,
+        status: 'CONFIRMED',
+        changedAt: _clock().toUtc(),
+      ),
+    );
   }
 
   @override
@@ -236,6 +252,9 @@ class FakeSyncChannel implements SyncChannel {
     yield _current;
     yield* _controller.stream;
   }
+
+  @override
+  Stream<AgendaEvent> get agendaEvents => _agendaEventController.stream;
 }
 
 class FakeNotificationPrefsRepository implements NotificationPrefsRepository {

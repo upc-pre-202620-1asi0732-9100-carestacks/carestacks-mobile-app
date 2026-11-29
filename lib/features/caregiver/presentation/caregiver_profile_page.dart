@@ -11,6 +11,7 @@ class CaregiverProfilePage extends StatelessWidget {
     required this.onPatientSelected,
     required this.onLogout,
     required this.onNotificationsPressed,
+    required this.onNotificationPreferencesPressed,
     this.onOpenAudit,
   });
 
@@ -18,6 +19,7 @@ class CaregiverProfilePage extends StatelessWidget {
   final Future<void> Function(String patientId) onPatientSelected;
   final VoidCallback onLogout;
   final VoidCallback onNotificationsPressed;
+  final VoidCallback onNotificationPreferencesPressed;
   final VoidCallback? onOpenAudit;
 
   @override
@@ -120,6 +122,12 @@ class CaregiverProfilePage extends StatelessWidget {
                   const SizedBox(height: 14),
                 ],
               const SizedBox(height: 16),
+              CareActionTile(
+                icon: Icons.notifications_active_outlined,
+                label: 'Preferencias de notificación',
+                onTap: onNotificationPreferencesPressed,
+              ),
+              const SizedBox(height: 14),
               if (onOpenAudit != null) ...[
                 CareActionTile(
                   icon: Icons.fact_check_outlined,

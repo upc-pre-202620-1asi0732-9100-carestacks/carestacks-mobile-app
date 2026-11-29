@@ -182,6 +182,18 @@ abstract class AgendaRepository {
 
 enum SyncState { online, offline, syncing }
 
+class AgendaEvent {
+  const AgendaEvent({
+    required this.eventId,
+    required this.status,
+    required this.changedAt,
+  });
+
+  final String eventId;
+  final String status;
+  final DateTime changedAt;
+}
+
 class SyncObservation {
   const SyncObservation({required this.state, required this.observedAt});
 
@@ -205,6 +217,8 @@ abstract class SyncChannel {
   Future<SyncObservation> current();
 
   Stream<SyncObservation> watch();
+
+  Stream<AgendaEvent> get agendaEvents;
 }
 
 class NotificationPrefs {

@@ -9,6 +9,7 @@ import '../../../core/config/api_config.dart';
 import '../data/agenda/agenda_bindings.dart';
 import '../data/caregiver_models.dart';
 import '../data/agenda/agenda_contract.dart';
+import '../data/agenda/fake_agenda_services.dart';
 import '../data/caregiver_repository.dart';
 import 'agenda_debug_page.dart';
 import 'caregiver_agenda_page.dart';
@@ -16,7 +17,9 @@ import 'caregiver_diary_page.dart';
 import 'caregiver_documents_page.dart';
 import 'caregiver_home_page.dart';
 import 'caregiver_notifications_page.dart';
+import 'caregiver_notification_preferences_page.dart';
 import 'caregiver_profile_page.dart';
+import '../data/agenda/notification_permission_service.dart';
 
 class CaregiverMainPage extends StatefulWidget {
   const CaregiverMainPage({
@@ -290,8 +293,34 @@ class _CaregiverMainPageState extends State<CaregiverMainPage> {
   void _openAudit() {
     final auditLog = widget.bindings.auditLog;
     if (!ApiConfig.useFake || auditLog == null) return;
+    final syncChannel = widget.bindings.sync;
+    String? pendingEventId;
+    for (final event in _dashboard?.events ?? const <HealthEvent>[]) {
+      if (event.status == 'PENDING') {
+        pendingEventId = event.id;
+        break;
+      }
+    }
     Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => AgendaDebugPage(auditLog: auditLog)),
+      MaterialPageRoute(
+        builder: (_) => AgendaDebugPage(
+          auditLog: auditLog,
+          onSimulateRemoteConfirmation:
+              syncChannel is FakeSyncChannel && pendingEventId != null
+              ? () => syncChannel.simulateRemoteConfirmation(pendingEventId!)
+              : null,
+        ),
+      ),
+    );
+  }
+
+  void _observeSyncState(SyncObservation observation) {
+    unawaited(
+      widget.bindings.tracking
+          .emit(TrackingEvents.syncStateObserved, {
+            'state': observation.state.name,
+          })
+          .then<void>((_) {}, onError: (Object _) {}),
     );
   }
 
@@ -305,6 +334,21 @@ class _CaregiverMainPageState extends State<CaregiverMainPage> {
           onAcceptInvitation: _acceptInvitation,
           onRejectInvitation: _rejectInvitation,
           onMarkAsRead: _markNotificationAsRead,
+        ),
+      ),
+    );
+  }
+
+  void _openNotificationPreferences() {
+    final dashboard = _dashboard;
+    if (dashboard == null) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => CaregiverNotificationPreferencesPage(
+          repository: widget.bindings.notificationPrefs,
+          participantId: dashboard.user.id,
+          tracking: widget.bindings.tracking,
+          permissionService: const NotificationPermissionService(),
         ),
       ),
     );
@@ -351,6 +395,8 @@ class _CaregiverMainPageState extends State<CaregiverMainPage> {
                 ),
                 CaregiverAgendaPage(
                   dashboard: dashboard,
+                  syncChannel: widget.bindings.sync,
+                  onSyncObservation: _observeSyncState,
                   variantForCircle: _variantForCircle,
                   onConfirmEvent: _confirmEvent,
                   onResolveEvent: _resolveEvent,
@@ -375,6 +421,8 @@ class _CaregiverMainPageState extends State<CaregiverMainPage> {
                   onPatientSelected: _selectPatient,
                   onLogout: _logout,
                   onNotificationsPressed: _openNotifications,
+                  onNotificationPreferencesPressed:
+                      _openNotificationPreferences,
                   onOpenAudit: ApiConfig.useFake ? _openAudit : null,
                 ),
               ],
