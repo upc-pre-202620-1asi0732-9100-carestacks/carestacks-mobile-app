@@ -90,10 +90,10 @@ class HttpAgendaRepository implements AgendaRepository {
   }
 
   @override
-  Future<UndoResult> undo(String eventId, String actionId) async {
+  Future<UndoResult> undo(String originalActionId, String actionId) async {
     final json = await _http.send(
       method: 'POST',
-      path: AgendaApi.undo(eventId),
+      path: AgendaApi.undo(originalActionId),
       body: {'actionId': actionId},
     );
     return UndoResult.fromJson(json);
