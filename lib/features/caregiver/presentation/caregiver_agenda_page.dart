@@ -5,12 +5,15 @@ import '../../../core/theme/theme.dart';
 import '../../../core/utils/date_formatters.dart';
 import '../../../core/widgets/widgets.dart';
 import '../data/caregiver_models.dart';
+import '../data/agenda/agenda_contract.dart';
 import 'caregiver_ui_helpers.dart';
+import 'hold_to_confirm_button.dart';
 
 class CaregiverAgendaPage extends StatefulWidget {
   const CaregiverAgendaPage({
     super.key,
     required this.dashboard,
+    required this.variantForCircle,
     required this.onConfirmEvent,
     required this.onSaveEvent,
     required this.onNotificationsPressed,
@@ -18,6 +21,7 @@ class CaregiverAgendaPage extends StatefulWidget {
   });
 
   final CaregiverDashboardData dashboard;
+  final Future<Variant> Function(String circleId) variantForCircle;
   final Future<void> Function(String eventId) onConfirmEvent;
   final Future<void> Function(HealthEventDraft draft) onSaveEvent;
   final VoidCallback onNotificationsPressed;
@@ -109,8 +113,36 @@ class _CaregiverAgendaPageState extends State<CaregiverAgendaPage> {
                     _AgendaEventCard(
                       event: event,
                       onEdit: () => _showEventSheet(context, event: event),
-                      onConfirm: event.status == 'PENDING'
-                          ? () => widget.onConfirmEvent(event.id)
+                      confirmAction: event.status == 'PENDING'
+                          ? FutureBuilder<Variant>(
+                              future: widget.variantForCircle(
+                                patient.patientId,
+                              ),
+                              builder: (context, snapshot) {
+                                if (snapshot.hasError) {
+                                  return const Text(
+                                    'No se pudo obtener la variante de confirmación.',
+                                  );
+                                }
+                                if (!snapshot.hasData) {
+                                  return const SizedBox(
+                                    height: 48,
+                                    child: Center(
+                                      child: CircularProgressIndicator(),
+                                    ),
+                                  );
+                                }
+                                Future<void> confirm() =>
+                                    widget.onConfirmEvent(event.id);
+                                return snapshot.data == Variant.b
+                                    ? HoldToConfirmButton(onConfirm: confirm)
+                                    : CarePrimaryButton(
+                                        label: 'Confirmar evento',
+                                        icon: Icons.check_circle_outline,
+                                        onPressed: () => confirm(),
+                                      );
+                              },
+                            )
                           : null,
                     ),
                     const SizedBox(height: 14),
@@ -443,12 +475,12 @@ const _monthShortNames = [
 class _AgendaEventCard extends StatelessWidget {
   const _AgendaEventCard({
     required this.event,
-    required this.onConfirm,
+    required this.confirmAction,
     required this.onEdit,
   });
 
   final HealthEvent event;
-  final VoidCallback? onConfirm;
+  final Widget? confirmAction;
   final VoidCallback? onEdit;
 
   @override
@@ -521,13 +553,9 @@ class _AgendaEventCard extends StatelessWidget {
               label: const Text('Editar evento'),
             ),
           ],
-          if (onConfirm != null) ...[
+          if (confirmAction != null) ...[
             const SizedBox(height: 16),
-            CarePrimaryButton(
-              label: 'Confirmar evento',
-              icon: Icons.check_circle_outline,
-              onPressed: onConfirm,
-            ),
+            confirmAction!,
           ],
         ],
       ),

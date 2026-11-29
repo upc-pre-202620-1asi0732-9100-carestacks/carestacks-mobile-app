@@ -6,6 +6,7 @@ import '../../../core/widgets/widgets.dart';
 import '../../../core/config/api_config.dart';
 import '../data/agenda/agenda_bindings.dart';
 import '../data/caregiver_models.dart';
+import '../data/agenda/agenda_contract.dart';
 import '../data/caregiver_repository.dart';
 import 'agenda_debug_page.dart';
 import 'caregiver_agenda_page.dart';
@@ -36,6 +37,8 @@ class _CaregiverMainPageState extends State<CaregiverMainPage> {
   CaregiverDashboardData? _dashboard;
   bool _loading = true;
   String? _error;
+  final Map<String, Future<Variant>> _variantFutures = {};
+  final Map<String, String> _pendingConfirmationActionIds = {};
 
   @override
   void initState() {
@@ -87,9 +90,30 @@ class _CaregiverMainPageState extends State<CaregiverMainPage> {
   }
 
   Future<void> _confirmEvent(String eventId) async {
-    await widget.repository.confirmEvent(eventId);
-    await _loadDashboard(showSpinner: false);
-    _showMessage('Evento confirmado.');
+    final actionId = _pendingConfirmationActionIds.putIfAbsent(
+      eventId,
+      widget.bindings.tracking.newActionId,
+    );
+    try {
+      await widget.bindings.agenda.confirm(eventId, actionId);
+      _pendingConfirmationActionIds.remove(eventId);
+      await _loadDashboard(showSpinner: false);
+      _showMessage('Evento confirmado.');
+    } on ApiException catch (error) {
+      _showMessage(error.message);
+    } catch (_) {
+      _showMessage('No se pudo confirmar el evento. Inténtalo nuevamente.');
+    }
+  }
+
+  Future<Variant> _variantForCircle(String circleId) {
+    final variantCircleId = ApiConfig.useFake
+        ? widget.bindings.tracking.circleId
+        : circleId;
+    return _variantFutures.putIfAbsent(
+      variantCircleId,
+      () => widget.bindings.agenda.variantFor(variantCircleId),
+    );
   }
 
   Future<void> _saveAgendaEvent(HealthEventDraft draft) async {
@@ -198,6 +222,7 @@ class _CaregiverMainPageState extends State<CaregiverMainPage> {
                 ),
                 CaregiverAgendaPage(
                   dashboard: dashboard,
+                  variantForCircle: _variantForCircle,
                   onConfirmEvent: _confirmEvent,
                   onSaveEvent: _saveAgendaEvent,
                   onNotificationsPressed: _openNotifications,
