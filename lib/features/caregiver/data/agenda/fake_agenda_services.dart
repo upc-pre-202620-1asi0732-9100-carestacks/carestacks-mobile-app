@@ -125,13 +125,15 @@ class FakeAgendaRepository implements AgendaRepository {
   @override
   Future<ResolveResult> resolveWithReason(
     String eventId,
-    String actionId,
     ResolveReason reason,
+    String actionId,
   ) async {
     final stored = _actions[actionId];
     if (stored != null) {
       final previous = stored.resolve;
-      if (previous == null || previous.eventId != eventId) {
+      if (previous == null ||
+          previous.eventId != eventId ||
+          previous.reason != reason) {
         throw const ApiException('El identificador de acción ya fue usado.');
       }
       return previous;

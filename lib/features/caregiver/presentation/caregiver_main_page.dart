@@ -41,6 +41,8 @@ class _CaregiverMainPageState extends State<CaregiverMainPage> {
   String? _error;
   final Map<String, Future<Variant>> _variantFutures = {};
   final Map<String, String> _pendingConfirmationActionIds = {};
+  final Map<String, String> _resolveActionIds = {};
+  final Set<String> _trackedResolveActionIds = {};
   _PendingUndo? _pendingUndo;
   Timer? _undoTicker;
   Duration _undoRemaining = Duration.zero;
@@ -120,6 +122,33 @@ class _CaregiverMainPageState extends State<CaregiverMainPage> {
     } catch (_) {
       _showMessage('No se pudo confirmar el evento. Inténtalo nuevamente.');
     }
+  }
+
+  Future<void> _resolveEvent(String eventId, ResolveReason reason) async {
+    final attemptKey = '$eventId:${reason.code}';
+    final actionId = _resolveActionIds.putIfAbsent(
+      attemptKey,
+      widget.bindings.tracking.newActionId,
+    );
+    final result = await widget.bindings.agenda.resolveWithReason(
+      eventId,
+      reason,
+      actionId,
+    );
+    _resolveActionIds.remove(attemptKey);
+    if (_trackedResolveActionIds.add(actionId)) {
+      unawaited(
+        widget.bindings.tracking
+            .emit(TrackingEvents.medResolvedWithReason, {
+              'source': 'agenda',
+              'actionId': actionId,
+              'reasonCode': result.reason.code,
+            })
+            .then<void>((_) {}, onError: (Object _) {}),
+      );
+    }
+    await _loadDashboard(showSpinner: false);
+    _showMessage('Evento resuelto.');
   }
 
   void _startUndoWindow(ConfirmResult confirmation) {
@@ -324,6 +353,7 @@ class _CaregiverMainPageState extends State<CaregiverMainPage> {
                   dashboard: dashboard,
                   variantForCircle: _variantForCircle,
                   onConfirmEvent: _confirmEvent,
+                  onResolveEvent: _resolveEvent,
                   onSaveEvent: _saveAgendaEvent,
                   onNotificationsPressed: _openNotifications,
                   onRefresh: () => _loadDashboard(showSpinner: false),
