@@ -17,7 +17,9 @@ import 'caregiver_diary_page.dart';
 import 'caregiver_documents_page.dart';
 import 'caregiver_home_page.dart';
 import 'caregiver_notifications_page.dart';
+import 'caregiver_notification_preferences_page.dart';
 import 'caregiver_profile_page.dart';
+import '../data/agenda/notification_permission_service.dart';
 
 class CaregiverMainPage extends StatefulWidget {
   const CaregiverMainPage({
@@ -216,6 +218,21 @@ class _CaregiverMainPageState extends State<CaregiverMainPage> {
     );
   }
 
+  void _openNotificationPreferences() {
+    final dashboard = _dashboard;
+    if (dashboard == null) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => CaregiverNotificationPreferencesPage(
+          repository: widget.bindings.notificationPrefs,
+          participantId: dashboard.user.id,
+          tracking: widget.bindings.tracking,
+          permissionService: const NotificationPermissionService(),
+        ),
+      ),
+    );
+  }
+
   void _showMessage(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(
@@ -276,6 +293,8 @@ class _CaregiverMainPageState extends State<CaregiverMainPage> {
                   onPatientSelected: _selectPatient,
                   onLogout: _logout,
                   onNotificationsPressed: _openNotifications,
+                  onNotificationPreferencesPressed:
+                      _openNotificationPreferences,
                   onOpenAudit: ApiConfig.useFake ? _openAudit : null,
                 ),
               ],
