@@ -71,7 +71,14 @@ class FakeAgendaRepository implements AgendaRepository {
   }
 
   @override
-  Future<UndoResult> undo(String eventId, String actionId) async {
+  Future<UndoResult> undo(String originalActionId, String actionId) async {
+    final original = _actions[originalActionId]?.confirm;
+    if (original == null) {
+      throw const ApiException(
+        'No se encontr\u00f3 la confirmaci\u00f3n original.',
+      );
+    }
+    final eventId = original.eventId;
     final stored = _actions[actionId];
     if (stored != null) {
       final previous = stored.undo;
@@ -82,8 +89,10 @@ class FakeAgendaRepository implements AgendaRepository {
     }
 
     final confirmation = _openConfirmations[eventId];
-    if (confirmation == null) {
-      throw const ApiException('No hay una confirmación vigente para deshacer.');
+    if (confirmation == null || confirmation.actionId != originalActionId) {
+      throw const ApiException(
+        'No hay una confirmación vigente para deshacer.',
+      );
     }
     final undoneAt = now();
     if (!undoneAt.isBefore(confirmation.undoDeadline)) {
@@ -127,9 +136,7 @@ class FakeAgendaRepository implements AgendaRepository {
       }
       return previous;
     }
-    if (_actions.values.any(
-      (action) => action.resolve?.eventId == eventId,
-    )) {
+    if (_actions.values.any((action) => action.resolve?.eventId == eventId)) {
       throw const ApiException('El evento ya fue cerrado.');
     }
 
@@ -200,12 +207,14 @@ class _StoredAction {
 }
 
 class FakeSyncChannel implements SyncChannel {
-  FakeSyncChannel({DateTime Function()? clock, SyncState initial = SyncState.online})
-    : _clock = clock ?? DateTime.now,
-      _current = SyncObservation(
-        state: initial,
-        observedAt: (clock ?? DateTime.now)().toUtc(),
-      );
+  FakeSyncChannel({
+    DateTime Function()? clock,
+    SyncState initial = SyncState.online,
+  }) : _clock = clock ?? DateTime.now,
+       _current = SyncObservation(
+         state: initial,
+         observedAt: (clock ?? DateTime.now)().toUtc(),
+       );
 
   final DateTime Function() _clock;
   final StreamController<SyncObservation> _controller =

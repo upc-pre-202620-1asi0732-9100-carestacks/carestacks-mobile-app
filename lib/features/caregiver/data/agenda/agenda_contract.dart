@@ -5,7 +5,8 @@ import 'package:flutter/foundation.dart';
 abstract final class AgendaApi {
   static String confirm(String eventId) => '/api/agenda/$eventId/confirm';
 
-  static String undo(String eventId) => '/api/agenda/$eventId/undo';
+  static String undo(String originalActionId) =>
+      '/api/agenda/$originalActionId/undo';
 
   static String resolve(String eventId) => '/api/agenda/$eventId/resolve';
 
@@ -165,7 +166,7 @@ class AuditRecord {
 abstract class AgendaRepository {
   Future<ConfirmResult> confirm(String eventId, String actionId);
 
-  Future<UndoResult> undo(String eventId, String actionId);
+  Future<UndoResult> undo(String originalActionId, String actionId);
 
   Future<ResolveResult> resolveWithReason(
     String eventId,
