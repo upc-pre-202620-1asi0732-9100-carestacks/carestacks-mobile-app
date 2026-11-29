@@ -4,6 +4,7 @@ import 'package:carestacks/features/caregiver/data/caregiver_models.dart';
 import 'package:carestacks/features/caregiver/presentation/agenda_debug_page.dart';
 import 'package:carestacks/features/caregiver/presentation/caregiver_agenda_page.dart';
 import 'package:carestacks/features/caregiver/presentation/hold_to_confirm_button.dart';
+import 'package:carestacks/core/network/api_exception.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -66,12 +67,14 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(_agendaPage(Variant.a));
     await tester.pumpAndSettle();
+    expect(find.text('Resolver'), findsOneWidget);
     await tester.ensureVisible(find.text('Confirmar evento'));
     expect(find.text('Confirmar evento'), findsOneWidget);
     expect(find.byType(HoldToConfirmButton), findsNothing);
 
     await tester.pumpWidget(_agendaPage(Variant.b));
     await tester.pumpAndSettle();
+    expect(find.text('Resolver'), findsOneWidget);
     await tester.ensureVisible(find.byType(HoldToConfirmButton));
     expect(find.byType(HoldToConfirmButton), findsOneWidget);
   });
@@ -196,6 +199,75 @@ void main() {
     );
     semantics.dispose();
   });
+
+  testWidgets('resolver usa motivos fijos y no confirma el evento', (
+    tester,
+  ) async {
+    _setLargeViewport(tester);
+    final repository = FakeAgendaRepository();
+    var confirms = 0;
+    ResolveReason? selectedReason;
+    await tester.pumpWidget(
+      _agendaPage(
+        Variant.a,
+        onConfirm: (_) async => confirms++,
+        onResolve: (eventId, reason) async {
+          selectedReason = reason;
+          await repository.resolveWithReason(eventId, reason, 'resolve-action');
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Resolver'));
+    await tester.tap(find.text('Resolver'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('La persona se negó'), findsOneWidget);
+    expect(find.text('No estaba disponible'), findsOneWidget);
+    expect(find.text('Otro cuidador lo hizo'), findsOneWidget);
+    expect(find.text('Medicamento no disponible'), findsOneWidget);
+    expect(find.text('Otro motivo'), findsOneWidget);
+    await tester.tap(find.text('No estaba disponible'));
+    await tester.tap(find.text('Confirmar motivo'));
+    await tester.pumpAndSettle();
+
+    expect(selectedReason, ResolveReason.unavailable);
+    expect(confirms, 0);
+    expect(repository.auditLog.value, hasLength(1));
+    expect(
+      repository.auditLog.value.single.action,
+      TrackingEvents.medResolvedWithReason,
+    );
+  });
+
+  for (final statusAndMessage in [
+    (401, 'Sesión expirada'),
+    (403, 'Acceso revocado'),
+  ]) {
+    testWidgets('muestra el error ${statusAndMessage.$1} al resolver', (
+      tester,
+    ) async {
+      _setLargeViewport(tester);
+      await tester.pumpWidget(
+        _agendaPage(
+          Variant.b,
+          onResolve: (_, _) async => throw ApiException(
+            statusAndMessage.$2,
+            statusCode: statusAndMessage.$1,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Resolver'));
+      await tester.tap(find.text('Resolver'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirmar motivo'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(statusAndMessage.$2), findsOneWidget);
+      expect(find.text('Resolver evento'), findsOneWidget);
+    });
+  }
 }
 
 Widget _holdButton(Future<void> Function() onConfirm) {
@@ -218,6 +290,8 @@ Widget _agendaPage(
   SyncChannel? syncChannel,
   Future<void> Function()? onRefresh,
   ValueChanged<SyncObservation>? onSyncObservation,
+  Future<void> Function(String eventId)? onConfirm,
+  Future<void> Function(String eventId, ResolveReason reason)? onResolve,
 }) {
   final now = DateTime.now();
   final start = DateTime(now.year, now.month, now.day, 12);
@@ -264,7 +338,8 @@ Widget _agendaPage(
         syncChannel: syncChannel ?? FakeSyncChannel(),
         onSyncObservation: onSyncObservation ?? (_) {},
         variantForCircle: (_) async => variant,
-        onConfirmEvent: (_) async {},
+        onConfirmEvent: onConfirm ?? (_) async {},
+        onResolveEvent: onResolve ?? (_, _) async {},
         onSaveEvent: (_) async {},
         onNotificationsPressed: () {},
         onRefresh: onRefresh ?? () async {},

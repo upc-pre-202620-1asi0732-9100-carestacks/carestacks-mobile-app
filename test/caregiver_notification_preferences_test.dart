@@ -164,6 +164,7 @@ void main() {
             onSyncObservation: (_) {},
             variantForCircle: (_) async => Variant.a,
             onConfirmEvent: (_) async {},
+            onResolveEvent: (_, _) async {},
             onSaveEvent: (_) async {},
             onNotificationsPressed: () {},
             onRefresh: () async {},

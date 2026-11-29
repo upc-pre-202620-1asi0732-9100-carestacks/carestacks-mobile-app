@@ -102,8 +102,8 @@ class HttpAgendaRepository implements AgendaRepository {
   @override
   Future<ResolveResult> resolveWithReason(
     String eventId,
-    String actionId,
     ResolveReason reason,
+    String actionId,
   ) async {
     final json = await _http.send(
       method: 'POST',
