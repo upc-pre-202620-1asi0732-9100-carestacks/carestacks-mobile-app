@@ -71,7 +71,14 @@ class FakeAgendaRepository implements AgendaRepository {
   }
 
   @override
-  Future<UndoResult> undo(String eventId, String actionId) async {
+  Future<UndoResult> undo(String originalActionId, String actionId) async {
+    final original = _actions[originalActionId]?.confirm;
+    if (original == null) {
+      throw const ApiException(
+        'No se encontr\u00f3 la confirmaci\u00f3n original.',
+      );
+    }
+    final eventId = original.eventId;
     final stored = _actions[actionId];
     if (stored != null) {
       final previous = stored.undo;
@@ -82,7 +89,7 @@ class FakeAgendaRepository implements AgendaRepository {
     }
 
     final confirmation = _openConfirmations[eventId];
-    if (confirmation == null) {
+    if (confirmation == null || confirmation.actionId != originalActionId) {
       throw const ApiException(
         'No hay una confirmación vigente para deshacer.',
       );
