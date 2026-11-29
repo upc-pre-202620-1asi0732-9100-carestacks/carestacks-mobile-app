@@ -169,8 +169,8 @@ abstract class AgendaRepository {
 
   Future<ResolveResult> resolveWithReason(
     String eventId,
-    String actionId,
     ResolveReason reason,
+    String actionId,
   );
 
   /// La variante la asigna el servidor para ese círculo.

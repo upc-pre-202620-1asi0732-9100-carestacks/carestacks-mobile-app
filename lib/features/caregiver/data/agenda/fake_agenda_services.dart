@@ -83,7 +83,9 @@ class FakeAgendaRepository implements AgendaRepository {
 
     final confirmation = _openConfirmations[eventId];
     if (confirmation == null) {
-      throw const ApiException('No hay una confirmación vigente para deshacer.');
+      throw const ApiException(
+        'No hay una confirmación vigente para deshacer.',
+      );
     }
     final undoneAt = now();
     if (!undoneAt.isBefore(confirmation.undoDeadline)) {
@@ -116,20 +118,20 @@ class FakeAgendaRepository implements AgendaRepository {
   @override
   Future<ResolveResult> resolveWithReason(
     String eventId,
-    String actionId,
     ResolveReason reason,
+    String actionId,
   ) async {
     final stored = _actions[actionId];
     if (stored != null) {
       final previous = stored.resolve;
-      if (previous == null || previous.eventId != eventId) {
+      if (previous == null ||
+          previous.eventId != eventId ||
+          previous.reason != reason) {
         throw const ApiException('El identificador de acción ya fue usado.');
       }
       return previous;
     }
-    if (_actions.values.any(
-      (action) => action.resolve?.eventId == eventId,
-    )) {
+    if (_actions.values.any((action) => action.resolve?.eventId == eventId)) {
       throw const ApiException('El evento ya fue cerrado.');
     }
 
@@ -200,12 +202,14 @@ class _StoredAction {
 }
 
 class FakeSyncChannel implements SyncChannel {
-  FakeSyncChannel({DateTime Function()? clock, SyncState initial = SyncState.online})
-    : _clock = clock ?? DateTime.now,
-      _current = SyncObservation(
-        state: initial,
-        observedAt: (clock ?? DateTime.now)().toUtc(),
-      );
+  FakeSyncChannel({
+    DateTime Function()? clock,
+    SyncState initial = SyncState.online,
+  }) : _clock = clock ?? DateTime.now,
+       _current = SyncObservation(
+         state: initial,
+         observedAt: (clock ?? DateTime.now)().toUtc(),
+       );
 
   final DateTime Function() _clock;
   final StreamController<SyncObservation> _controller =

@@ -15,6 +15,7 @@ class CaregiverAgendaPage extends StatefulWidget {
     required this.dashboard,
     required this.variantForCircle,
     required this.onConfirmEvent,
+    required this.onResolveEvent,
     required this.onSaveEvent,
     required this.onNotificationsPressed,
     required this.onRefresh,
@@ -23,6 +24,8 @@ class CaregiverAgendaPage extends StatefulWidget {
   final CaregiverDashboardData dashboard;
   final Future<Variant> Function(String circleId) variantForCircle;
   final Future<void> Function(String eventId) onConfirmEvent;
+  final Future<void> Function(String eventId, ResolveReason reason)
+  onResolveEvent;
   final Future<void> Function(HealthEventDraft draft) onSaveEvent;
   final VoidCallback onNotificationsPressed;
   final Future<void> Function() onRefresh;
@@ -113,6 +116,20 @@ class _CaregiverAgendaPageState extends State<CaregiverAgendaPage> {
                     _AgendaEventCard(
                       event: event,
                       onEdit: () => _showEventSheet(context, event: event),
+                      resolveAction: event.status == 'PENDING'
+                          ? SizedBox(
+                              width: double.infinity,
+                              height: 48,
+                              child: OutlinedButton.icon(
+                                onPressed: () => _showResolveSheet(
+                                  context,
+                                  eventId: event.id,
+                                ),
+                                icon: const Icon(Icons.task_alt_outlined),
+                                label: const Text('Resolver'),
+                              ),
+                            )
+                          : null,
                       confirmAction: event.status == 'PENDING'
                           ? FutureBuilder<Variant>(
                               future: widget.variantForCircle(
@@ -173,6 +190,107 @@ class _CaregiverAgendaPageState extends State<CaregiverAgendaPage> {
       context: context,
       isScrollControlled: true,
       builder: (_) => _EventFormSheet(event: event, onSave: widget.onSaveEvent),
+    );
+  }
+
+  void _showResolveSheet(BuildContext context, {required String eventId}) {
+    var selectedReason = ResolveReason.patientRefused;
+    var saving = false;
+    String? error;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Resolver evento', style: AppTextStyles.titleLarge),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Selecciona un motivo',
+                    style: AppTextStyles.bodyLarge.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  RadioGroup<ResolveReason>(
+                    groupValue: selectedReason,
+                    onChanged: (value) {
+                      if (!saving && value != null) {
+                        setSheetState(() => selectedReason = value);
+                      }
+                    },
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final reason in ResolveReason.values)
+                          ListTile(
+                            minVerticalPadding: 4,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Radio<ResolveReason>(value: reason),
+                            title: Text(_resolveReasonLabel(reason)),
+                            onTap: saving
+                                ? null
+                                : () => setSheetState(
+                                    () => selectedReason = reason,
+                                  ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 8),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        error!,
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          color: AppColors.redDark,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  CarePrimaryButton(
+                    label: saving ? 'Resolviendo...' : 'Confirmar motivo',
+                    icon: Icons.check_circle_outline,
+                    enabled: !saving,
+                    onPressed: () async {
+                      setSheetState(() {
+                        saving = true;
+                        error = null;
+                      });
+                      try {
+                        await widget.onResolveEvent(eventId, selectedReason);
+                        if (sheetContext.mounted) {
+                          Navigator.of(sheetContext).pop();
+                        }
+                      } catch (failure) {
+                        if (!sheetContext.mounted) return;
+                        setSheetState(() {
+                          error = failure is ApiException
+                              ? failure.message
+                              : 'No se pudo resolver el evento. Inténtalo nuevamente.';
+                        });
+                      } finally {
+                        if (sheetContext.mounted) {
+                          setSheetState(() => saving = false);
+                        }
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -431,6 +549,14 @@ bool _sameDay(DateTime? left, DateTime right) {
       left.day == right.day;
 }
 
+String _resolveReasonLabel(ResolveReason reason) => switch (reason) {
+  ResolveReason.patientRefused => 'La persona se negó',
+  ResolveReason.unavailable => 'No estaba disponible',
+  ResolveReason.otherCaregiverDid => 'Otro cuidador lo hizo',
+  ResolveReason.medicationUnavailable => 'Medicamento no disponible',
+  ResolveReason.other => 'Otro motivo',
+};
+
 String _dateKey(DateTime date) => '${date.year}-${date.month}-${date.day}';
 
 String _monthTitle(DateTime date) {
@@ -476,11 +602,13 @@ class _AgendaEventCard extends StatelessWidget {
   const _AgendaEventCard({
     required this.event,
     required this.confirmAction,
+    required this.resolveAction,
     required this.onEdit,
   });
 
   final HealthEvent event;
   final Widget? confirmAction;
+  final Widget? resolveAction;
   final VoidCallback? onEdit;
 
   @override
@@ -556,6 +684,10 @@ class _AgendaEventCard extends StatelessWidget {
           if (confirmAction != null) ...[
             const SizedBox(height: 16),
             confirmAction!,
+          ],
+          if (resolveAction != null) ...[
+            const SizedBox(height: 8),
+            resolveAction!,
           ],
         ],
       ),
