@@ -8,12 +8,9 @@ import '../../../../core/network/api_exception.dart';
 import 'agenda_contract.dart';
 
 class AgendaHttp {
-  AgendaHttp({
-    http.Client? client,
-    String? baseUrl,
-    required this.readToken,
-  }) : _client = client ?? http.Client(),
-       _baseUrl = baseUrl ?? ApiConfig.baseUrl;
+  AgendaHttp({http.Client? client, String? baseUrl, required this.readToken})
+    : _client = client ?? http.Client(),
+      _baseUrl = baseUrl ?? ApiConfig.baseUrl;
 
   final http.Client _client;
   final String _baseUrl;
@@ -93,10 +90,10 @@ class HttpAgendaRepository implements AgendaRepository {
   }
 
   @override
-  Future<UndoResult> undo(String eventId, String actionId) async {
+  Future<UndoResult> undo(String originalActionId, String actionId) async {
     final json = await _http.send(
       method: 'POST',
-      path: AgendaApi.undo(eventId),
+      path: AgendaApi.undo(originalActionId),
       body: {'actionId': actionId},
     );
     return UndoResult.fromJson(json);

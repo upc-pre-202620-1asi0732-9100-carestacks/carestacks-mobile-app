@@ -7,27 +7,74 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('FakeAgendaRepository', () {
-    test('repite el resultado y no duplica auditoría para el mismo actionId', () {
+    test(
+      'repite el resultado y no duplica auditoría para el mismo actionId',
+      () {
+        fakeAsync((async) {
+          final start = DateTime.utc(2026, 1, 1);
+          final repository = FakeAgendaRepository(
+            clock: () => start.add(async.elapsed),
+          );
+          ConfirmResult? first;
+          ConfirmResult? retry;
+
+          repository
+              .confirm('event-1', 'action-1')
+              .then((value) => first = value);
+          async.flushMicrotasks();
+          repository
+              .confirm('event-1', 'action-1')
+              .then((value) => retry = value);
+          async.flushMicrotasks();
+
+          expect(first, isNotNull);
+          expect(retry, same(first));
+          expect(repository.auditLog.value, hasLength(1));
+        });
+      },
+    );
+
+    test('permite deshacer a los 9 segundos y conserva la confirmación', () {
       fakeAsync((async) {
         final start = DateTime.utc(2026, 1, 1);
         final repository = FakeAgendaRepository(
           clock: () => start.add(async.elapsed),
         );
-        ConfirmResult? first;
-        ConfirmResult? retry;
-
-        repository.confirm('event-1', 'action-1').then((value) => first = value);
+        ConfirmResult? confirmation;
+        UndoResult? first;
+        UndoResult? retry;
+        repository
+            .confirm('event-1', 'confirm-1')
+            .then((value) => confirmation = value);
         async.flushMicrotasks();
-        repository.confirm('event-1', 'action-1').then((value) => retry = value);
+        expect(confirmation, isNotNull);
+        final confirmed = confirmation!;
+        async.elapse(const Duration(seconds: 9));
+
+        repository
+            .undo(confirmed.actionId, 'undo-1')
+            .then((value) => first = value);
+        async.flushMicrotasks();
+        repository
+            .undo(confirmed.actionId, 'undo-1')
+            .then((value) => retry = value);
         async.flushMicrotasks();
 
         expect(first, isNotNull);
         expect(retry, same(first));
-        expect(repository.auditLog.value, hasLength(1));
+        expect(repository.auditLog.value, hasLength(2));
+        expect(
+          repository.auditLog.value.first.action,
+          TrackingEvents.medConfirmed,
+        );
+        expect(
+          repository.auditLog.value.last.action,
+          TrackingEvents.undoTriggered,
+        );
       });
     });
 
-    test('rechaza deshacer al cumplirse los 10 segundos del servidor', () {
+    test('rechaza deshacer a los 11 segundos del servidor', () {
       fakeAsync((async) {
         final start = DateTime.utc(2026, 1, 1);
         final repository = FakeAgendaRepository(
@@ -35,11 +82,11 @@ void main() {
         );
         repository.confirm('event-1', 'confirm-1');
         async.flushMicrotasks();
-        async.elapse(const Duration(seconds: 10));
+        async.elapse(const Duration(seconds: 11));
 
         Object? error;
         repository
-            .undo('event-1', 'undo-1')
+            .undo('confirm-1', 'undo-1')
             .then<void>(
               (_) {},
               onError: (Object value) {
@@ -50,6 +97,10 @@ void main() {
 
         expect(error, isA<ApiException>());
         expect(repository.auditLog.value, hasLength(1));
+        expect(
+          repository.auditLog.value.single.action,
+          TrackingEvents.medConfirmed,
+        );
       });
     });
   });

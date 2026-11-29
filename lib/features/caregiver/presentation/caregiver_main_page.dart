@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/network/api_exception.dart';
@@ -39,6 +41,11 @@ class _CaregiverMainPageState extends State<CaregiverMainPage> {
   String? _error;
   final Map<String, Future<Variant>> _variantFutures = {};
   final Map<String, String> _pendingConfirmationActionIds = {};
+  _PendingUndo? _pendingUndo;
+  Timer? _undoTicker;
+  Duration _undoRemaining = Duration.zero;
+  bool _undoing = false;
+  String? _undoError;
 
   @override
   void initState() {
@@ -95,8 +102,17 @@ class _CaregiverMainPageState extends State<CaregiverMainPage> {
       widget.bindings.tracking.newActionId,
     );
     try {
-      await widget.bindings.agenda.confirm(eventId, actionId);
+      final result = await widget.bindings.agenda.confirm(eventId, actionId);
       _pendingConfirmationActionIds.remove(eventId);
+      _startUndoWindow(result);
+      unawaited(
+        widget.bindings.tracking
+            .emit(TrackingEvents.medConfirmed, {
+              'source': 'agenda',
+              'actionId': result.actionId,
+            })
+            .then<void>((_) {}, onError: (Object _) {}),
+      );
       await _loadDashboard(showSpinner: false);
       _showMessage('Evento confirmado.');
     } on ApiException catch (error) {
@@ -104,6 +120,84 @@ class _CaregiverMainPageState extends State<CaregiverMainPage> {
     } catch (_) {
       _showMessage('No se pudo confirmar el evento. Inténtalo nuevamente.');
     }
+  }
+
+  void _startUndoWindow(ConfirmResult confirmation) {
+    _undoTicker?.cancel();
+    final remaining = confirmation.undoDeadline.difference(
+      confirmation.confirmedAt,
+    );
+    final pending = _PendingUndo(
+      confirmation: confirmation,
+      actionId: widget.bindings.tracking.newActionId(),
+      window: remaining.isNegative ? Duration.zero : remaining,
+    );
+    setState(() {
+      _pendingUndo = pending;
+      _undoRemaining = pending.window;
+      _undoError = null;
+    });
+    _undoTicker = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      if (!mounted || !identical(_pendingUndo, pending)) return;
+      final next = pending.remaining;
+      if (next != _undoRemaining) setState(() => _undoRemaining = next);
+    });
+  }
+
+  Future<void> _undoConfirmation() async {
+    final pending = _pendingUndo;
+    if (pending == null || _undoing) return;
+    setState(() {
+      _undoing = true;
+      _undoError = null;
+    });
+    try {
+      if (!pending.trackingEmitted) {
+        pending.trackingEmitted = true;
+        unawaited(
+          widget.bindings.tracking
+              .emit(TrackingEvents.undoTriggered, {
+                'source': 'agenda',
+                'actionId': pending.actionId,
+                'originalActionId': pending.confirmation.actionId,
+              })
+              .then<void>((_) {}, onError: (Object _) {}),
+        );
+      }
+      final result = await widget.bindings.agenda.undo(
+        pending.confirmation.actionId,
+        pending.actionId,
+      );
+      _undoTicker?.cancel();
+      setState(() {
+        _pendingUndo = null;
+        _undoRemaining = Duration.zero;
+        _undoing = false;
+      });
+      await _loadDashboard(showSpinner: false);
+      _showMessage(
+        'Confirmación deshecha a las ${_formatTime(result.undoneAt)}.',
+      );
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _undoing = false;
+        _undoError = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _undoing = false;
+        _undoError = 'No se pudo conectar. Inténtalo nuevamente.';
+      });
+    }
+  }
+
+  String _formatTime(DateTime value) {
+    final local = value.toLocal();
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    return '$hour:$minute';
   }
 
   Future<Variant> _variantForCircle(String circleId) {
@@ -195,6 +289,12 @@ class _CaregiverMainPageState extends State<CaregiverMainPage> {
   }
 
   @override
+  void dispose() {
+    _undoTicker?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final dashboard = _dashboard;
     return Scaffold(
@@ -251,12 +351,107 @@ class _CaregiverMainPageState extends State<CaregiverMainPage> {
             ),
       bottomNavigationBar: dashboard == null
           ? null
-          : CareBottomNavBar(
-              currentDestination: _currentDestination,
-              onDestinationSelected: (destination) {
-                setState(() => _currentDestination = destination);
-              },
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_pendingUndo != null)
+                  _UndoBanner(
+                    secondsRemaining:
+                        (_undoRemaining.inMilliseconds + 999) ~/ 1000,
+                    error: _undoError,
+                    busy: _undoing,
+                    onUndo: _undoConfirmation,
+                  ),
+                CareBottomNavBar(
+                  currentDestination: _currentDestination,
+                  onDestinationSelected: (destination) {
+                    setState(() => _currentDestination = destination);
+                  },
+                ),
+              ],
             ),
+    );
+  }
+}
+
+class _PendingUndo {
+  _PendingUndo({
+    required this.confirmation,
+    required this.actionId,
+    required this.window,
+  }) : _elapsed = Stopwatch()..start();
+
+  final ConfirmResult confirmation;
+  final String actionId;
+  final Duration window;
+  final Stopwatch _elapsed;
+  bool trackingEmitted = false;
+
+  Duration get remaining {
+    final value = window - _elapsed.elapsed;
+    return value.isNegative ? Duration.zero : value;
+  }
+}
+
+class _UndoBanner extends StatelessWidget {
+  const _UndoBanner({
+    required this.secondsRemaining,
+    required this.error,
+    required this.busy,
+    required this.onUndo,
+  });
+
+  final int secondsRemaining;
+  final String? error;
+  final bool busy;
+  final VoidCallback onUndo;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.primaryLight,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  liveRegion: true,
+                  label: error ?? 'Confirmación registrada. Puedes deshacerla.',
+                  child: Text(
+                    error ??
+                        'Confirmación registrada. Deshacer disponible: $secondsRemaining s',
+                    style: AppTextStyles.bodyMedium.copyWith(
+                      color: error == null
+                          ? AppColors.textPrimary
+                          : AppColors.redDark,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Semantics(
+                button: true,
+                label:
+                    'Deshacer confirmación, $secondsRemaining segundos restantes',
+                child: TextButton(
+                  onPressed: busy ? null : onUndo,
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                  child: busy
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Deshacer'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
