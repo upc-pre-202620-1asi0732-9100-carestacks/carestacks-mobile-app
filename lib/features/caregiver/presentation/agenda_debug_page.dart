@@ -8,9 +8,14 @@ import '../../../core/widgets/widgets.dart';
 import '../data/agenda/agenda_contract.dart';
 
 class AgendaDebugPage extends StatelessWidget {
-  const AgendaDebugPage({super.key, required this.auditLog});
+  const AgendaDebugPage({
+    super.key,
+    required this.auditLog,
+    this.onSimulateRemoteConfirmation,
+  });
 
   final ValueListenable<List<AuditRecord>> auditLog;
+  final VoidCallback? onSimulateRemoteConfirmation;
 
   @override
   Widget build(BuildContext context) {
@@ -21,24 +26,39 @@ class AgendaDebugPage extends StatelessWidget {
         foregroundColor: AppColors.primaryDark,
         title: Text('Auditoría local', style: AppTextStyles.titleLarge),
       ),
-      body: ApiConfig.useFake
-          ? ValueListenableBuilder<List<AuditRecord>>(
-              valueListenable: auditLog,
-              builder: (context, records, _) {
-                if (records.isEmpty) {
-                  return const _AuditMessage(
-                    message: 'Todavía no hay eventos de auditoría.',
-                  );
-                }
-                return ListView.separated(
-                  padding: const EdgeInsets.all(AppSpacing.screenPadding),
-                  itemCount: records.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) {
-                    return _AuditTile(record: records[index]);
-                  },
-                );
-              },
+      body: ApiConfig.useFake || onSimulateRemoteConfirmation != null
+          ? Column(
+              children: [
+                if (onSimulateRemoteConfirmation != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    child: CarePrimaryButton(
+                      label: 'Simular otra sesión confirma',
+                      icon: Icons.sync,
+                      onPressed: onSimulateRemoteConfirmation,
+                    ),
+                  ),
+                Expanded(
+                  child: ValueListenableBuilder<List<AuditRecord>>(
+                    valueListenable: auditLog,
+                    builder: (context, records, _) {
+                      if (records.isEmpty) {
+                        return const _AuditMessage(
+                          message: 'Todavía no hay eventos de auditoría.',
+                        );
+                      }
+                      return ListView.separated(
+                        padding: const EdgeInsets.all(AppSpacing.screenPadding),
+                        itemCount: records.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 12),
+                        itemBuilder: (context, index) {
+                          return _AuditTile(record: records[index]);
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
             )
           : const _AuditMessage(
               message: 'La auditoría local solo está disponible en modo local.',

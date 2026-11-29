@@ -8,12 +8,9 @@ import '../../../../core/network/api_exception.dart';
 import 'agenda_contract.dart';
 
 class AgendaHttp {
-  AgendaHttp({
-    http.Client? client,
-    String? baseUrl,
-    required this.readToken,
-  }) : _client = client ?? http.Client(),
-       _baseUrl = baseUrl ?? ApiConfig.baseUrl;
+  AgendaHttp({http.Client? client, String? baseUrl, required this.readToken})
+    : _client = client ?? http.Client(),
+      _baseUrl = baseUrl ?? ApiConfig.baseUrl;
 
   final http.Client _client;
   final String _baseUrl;
@@ -143,6 +140,9 @@ class HttpSyncChannel implements SyncChannel {
   Stream<SyncObservation> watch() async* {
     yield await current();
   }
+
+  @override
+  Stream<AgendaEvent> get agendaEvents => const Stream<AgendaEvent>.empty();
 }
 
 class HttpNotificationPrefsRepository implements NotificationPrefsRepository {

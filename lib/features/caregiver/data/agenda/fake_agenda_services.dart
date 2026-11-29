@@ -83,7 +83,9 @@ class FakeAgendaRepository implements AgendaRepository {
 
     final confirmation = _openConfirmations[eventId];
     if (confirmation == null) {
-      throw const ApiException('No hay una confirmación vigente para deshacer.');
+      throw const ApiException(
+        'No hay una confirmación vigente para deshacer.',
+      );
     }
     final undoneAt = now();
     if (!undoneAt.isBefore(confirmation.undoDeadline)) {
@@ -127,9 +129,7 @@ class FakeAgendaRepository implements AgendaRepository {
       }
       return previous;
     }
-    if (_actions.values.any(
-      (action) => action.resolve?.eventId == eventId,
-    )) {
+    if (_actions.values.any((action) => action.resolve?.eventId == eventId)) {
       throw const ApiException('El evento ya fue cerrado.');
     }
 
@@ -200,21 +200,39 @@ class _StoredAction {
 }
 
 class FakeSyncChannel implements SyncChannel {
-  FakeSyncChannel({DateTime Function()? clock, SyncState initial = SyncState.online})
-    : _clock = clock ?? DateTime.now,
-      _current = SyncObservation(
-        state: initial,
-        observedAt: (clock ?? DateTime.now)().toUtc(),
-      );
+  FakeSyncChannel({
+    DateTime Function()? clock,
+    SyncState initial = SyncState.online,
+  }) : _clock = clock ?? DateTime.now,
+       _current = SyncObservation(
+         state: initial,
+         observedAt: (clock ?? DateTime.now)().toUtc(),
+       );
 
   final DateTime Function() _clock;
   final StreamController<SyncObservation> _controller =
       StreamController<SyncObservation>.broadcast();
+  final StreamController<AgendaEvent> _agendaEventController =
+      StreamController<AgendaEvent>.broadcast();
   SyncObservation _current;
 
   void publish(SyncState state) {
     _current = SyncObservation(state: state, observedAt: _clock().toUtc());
     _controller.add(_current);
+  }
+
+  void publishAgendaEvent(AgendaEvent event) {
+    _agendaEventController.add(event);
+  }
+
+  void simulateRemoteConfirmation(String eventId) {
+    publishAgendaEvent(
+      AgendaEvent(
+        eventId: eventId,
+        status: 'CONFIRMED',
+        changedAt: _clock().toUtc(),
+      ),
+    );
   }
 
   @override
@@ -225,6 +243,9 @@ class FakeSyncChannel implements SyncChannel {
     yield _current;
     yield* _controller.stream;
   }
+
+  @override
+  Stream<AgendaEvent> get agendaEvents => _agendaEventController.stream;
 }
 
 class FakeNotificationPrefsRepository implements NotificationPrefsRepository {

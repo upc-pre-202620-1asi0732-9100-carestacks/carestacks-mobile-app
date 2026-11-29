@@ -1,6 +1,7 @@
 import 'package:carestacks/features/caregiver/data/agenda/agenda_contract.dart';
 import 'package:carestacks/features/caregiver/data/agenda/fake_agenda_services.dart';
 import 'package:carestacks/features/caregiver/data/caregiver_models.dart';
+import 'package:carestacks/features/caregiver/presentation/agenda_debug_page.dart';
 import 'package:carestacks/features/caregiver/presentation/caregiver_agenda_page.dart';
 import 'package:carestacks/features/caregiver/presentation/hold_to_confirm_button.dart';
 import 'package:flutter/material.dart';
@@ -75,6 +76,80 @@ void main() {
     expect(find.byType(HoldToConfirmButton), findsOneWidget);
   });
 
+  testWidgets('un cambio remoto actualiza la tarjeta sin crear auditoría', (
+    tester,
+  ) async {
+    _setLargeViewport(tester);
+    final channel = FakeSyncChannel();
+    final agenda = FakeAgendaRepository();
+    await tester.pumpWidget(_agendaPage(Variant.a, syncChannel: channel));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Evento de prueba'));
+
+    channel.simulateRemoteConfirmation('event-test');
+    await tester.pumpAndSettle();
+
+    expect(find.text('COMPLETADO'), findsOneWidget);
+    expect(find.text('Confirmar evento'), findsNothing);
+    expect(agenda.auditLog.value, isEmpty);
+  });
+
+  testWidgets('al reconectar solicita de nuevo el estado al servidor', (
+    tester,
+  ) async {
+    final channel = FakeSyncChannel(initial: SyncState.offline);
+    var refreshCount = 0;
+    final observedStates = <SyncState>[];
+    await tester.pumpWidget(
+      _agendaPage(
+        Variant.a,
+        syncChannel: channel,
+        onRefresh: () async => refreshCount++,
+        onSyncObservation: (value) => observedStates.add(value.state),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    channel.publish(SyncState.online);
+    await tester.pumpAndSettle();
+
+    expect(refreshCount, 1);
+    expect(observedStates, [SyncState.offline, SyncState.online]);
+  });
+
+  testWidgets('el botón de debug simula un cambio sin escribir auditoría', (
+    tester,
+  ) async {
+    final channel = FakeSyncChannel();
+    final agenda = FakeAgendaRepository();
+    final auditLog = ValueNotifier<List<AuditRecord>>(const []);
+    final observed = expectLater(
+      channel.agendaEvents,
+      emits(
+        isA<AgendaEvent>()
+            .having((event) => event.eventId, 'event id', 'event-test')
+            .having((event) => event.status, 'status', 'CONFIRMED'),
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AgendaDebugPage(
+          auditLog: auditLog,
+          onSimulateRemoteConfirmation: () =>
+              channel.simulateRemoteConfirmation('event-test'),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Simular otra sesión confirma'));
+    await tester.pump();
+    await observed;
+
+    expect(agenda.auditLog.value, isEmpty);
+    expect(auditLog.value, isEmpty);
+    auditLog.dispose();
+  });
+
   testWidgets('reintentar con el mismo actionId no duplica la auditoría', (
     tester,
   ) async {
@@ -125,7 +200,19 @@ Widget _holdButton(Future<void> Function() onConfirm) {
   );
 }
 
-Widget _agendaPage(Variant variant) {
+void _setLargeViewport(WidgetTester tester) {
+  tester.view.physicalSize = const Size(900, 1800);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+Widget _agendaPage(
+  Variant variant, {
+  SyncChannel? syncChannel,
+  Future<void> Function()? onRefresh,
+  ValueChanged<SyncObservation>? onSyncObservation,
+}) {
   final now = DateTime.now();
   final start = DateTime(now.year, now.month, now.day, 12);
   const patient = LinkedPatient(
@@ -168,11 +255,13 @@ Widget _agendaPage(Variant variant) {
     home: Scaffold(
       body: CaregiverAgendaPage(
         dashboard: dashboard,
+        syncChannel: syncChannel ?? FakeSyncChannel(),
+        onSyncObservation: onSyncObservation ?? (_) {},
         variantForCircle: (_) async => variant,
         onConfirmEvent: (_) async {},
         onSaveEvent: (_) async {},
         onNotificationsPressed: () {},
-        onRefresh: () async {},
+        onRefresh: onRefresh ?? () async {},
       ),
     ),
   );
