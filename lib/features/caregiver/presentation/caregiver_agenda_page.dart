@@ -57,6 +57,10 @@ class _CaregiverAgendaPageState extends State<CaregiverAgendaPage> {
   @override
   void didUpdateWidget(covariant CaregiverAgendaPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.dashboard.activePatient?.patientId !=
+        widget.dashboard.activePatient?.patientId) {
+      _remoteStatuses.clear();
+    }
     if (oldWidget.syncChannel != widget.syncChannel) {
       _agendaEventsSubscription?.cancel();
       _syncSubscription?.cancel();
@@ -75,7 +79,8 @@ class _CaregiverAgendaPageState extends State<CaregiverAgendaPage> {
     });
     _syncSubscription = widget.syncChannel.watch().listen((observation) {
       final reconnected =
-          _lastSyncState == SyncState.offline &&
+          _lastSyncState != null &&
+          _lastSyncState != SyncState.online &&
           observation.state == SyncState.online;
       _lastSyncState = observation.state;
       widget.onSyncObservation(observation);

@@ -110,11 +110,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    channel.publish(SyncState.syncing);
+    await tester.pumpAndSettle();
     channel.publish(SyncState.online);
     await tester.pumpAndSettle();
 
     expect(refreshCount, 1);
-    expect(observedStates, [SyncState.offline, SyncState.online]);
+    expect(observedStates, [
+      SyncState.offline,
+      SyncState.syncing,
+      SyncState.online,
+    ]);
   });
 
   testWidgets('el botón de debug simula un cambio sin escribir auditoría', (
