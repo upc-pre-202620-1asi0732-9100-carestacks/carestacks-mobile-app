@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/network/api_exception.dart';
@@ -5,20 +7,31 @@ import '../../../core/theme/theme.dart';
 import '../../../core/utils/date_formatters.dart';
 import '../../../core/widgets/widgets.dart';
 import '../data/caregiver_models.dart';
+import '../data/agenda/agenda_contract.dart';
 import 'caregiver_ui_helpers.dart';
+import 'hold_to_confirm_button.dart';
 
 class CaregiverAgendaPage extends StatefulWidget {
   const CaregiverAgendaPage({
     super.key,
     required this.dashboard,
+    required this.syncChannel,
+    required this.onSyncObservation,
+    required this.variantForCircle,
     required this.onConfirmEvent,
+    required this.onResolveEvent,
     required this.onSaveEvent,
     required this.onNotificationsPressed,
     required this.onRefresh,
   });
 
   final CaregiverDashboardData dashboard;
+  final SyncChannel syncChannel;
+  final ValueChanged<SyncObservation> onSyncObservation;
+  final Future<Variant> Function(String circleId) variantForCircle;
   final Future<void> Function(String eventId) onConfirmEvent;
+  final Future<void> Function(String eventId, ResolveReason reason)
+  onResolveEvent;
   final Future<void> Function(HealthEventDraft draft) onSaveEvent;
   final VoidCallback onNotificationsPressed;
   final Future<void> Function() onRefresh;
@@ -30,6 +43,10 @@ class CaregiverAgendaPage extends StatefulWidget {
 class _CaregiverAgendaPageState extends State<CaregiverAgendaPage> {
   late DateTime _visibleMonth;
   late DateTime _selectedDate;
+  final Map<String, String> _remoteStatuses = {};
+  StreamSubscription<AgendaEvent>? _agendaEventsSubscription;
+  StreamSubscription<SyncObservation>? _syncSubscription;
+  SyncState? _lastSyncState;
 
   @override
   void initState() {
@@ -37,13 +54,65 @@ class _CaregiverAgendaPageState extends State<CaregiverAgendaPage> {
     final today = DateTime.now();
     _selectedDate = DateTime(today.year, today.month, today.day);
     _visibleMonth = DateTime(today.year, today.month);
+    _listenToSyncChannel();
+  }
+
+  @override
+  void didUpdateWidget(covariant CaregiverAgendaPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.dashboard.activePatient?.patientId !=
+        widget.dashboard.activePatient?.patientId) {
+      _remoteStatuses.clear();
+    }
+    if (oldWidget.syncChannel != widget.syncChannel) {
+      _agendaEventsSubscription?.cancel();
+      _syncSubscription?.cancel();
+      _lastSyncState = null;
+      _listenToSyncChannel();
+    }
+  }
+
+  void _listenToSyncChannel() {
+    _agendaEventsSubscription = widget.syncChannel.agendaEvents.listen((event) {
+      if (!mounted ||
+          !widget.dashboard.events.any((item) => item.id == event.eventId)) {
+        return;
+      }
+      setState(() => _remoteStatuses[event.eventId] = event.status);
+    });
+    _syncSubscription = widget.syncChannel.watch().listen((observation) {
+      final reconnected =
+          _lastSyncState != null &&
+          _lastSyncState != SyncState.online &&
+          observation.state == SyncState.online;
+      _lastSyncState = observation.state;
+      widget.onSyncObservation(observation);
+      if (reconnected) {
+        setState(_remoteStatuses.clear);
+        unawaited(widget.onRefresh());
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _agendaEventsSubscription?.cancel();
+    _syncSubscription?.cancel();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final patient = widget.dashboard.activePatient;
-    final events = [...widget.dashboard.events]
-      ..sort((a, b) => (a.startAt ?? '').compareTo(b.startAt ?? ''));
+    final events =
+        widget.dashboard.events
+            .map(
+              (event) => event.copyWith(
+                status: _remoteStatuses[event.id] ?? event.status,
+              ),
+            )
+            .toList()
+          ..sort((a, b) => (a.startAt ?? '').compareTo(b.startAt ?? ''));
     final selectedEvents = events.where((event) {
       return _sameDay(CareDateFormatters.parse(event.startAt), _selectedDate);
     }).toList();
@@ -109,8 +178,50 @@ class _CaregiverAgendaPageState extends State<CaregiverAgendaPage> {
                     _AgendaEventCard(
                       event: event,
                       onEdit: () => _showEventSheet(context, event: event),
-                      onConfirm: event.status == 'PENDING'
-                          ? () => widget.onConfirmEvent(event.id)
+                      resolveAction: event.status == 'PENDING'
+                          ? SizedBox(
+                              width: double.infinity,
+                              height: 48,
+                              child: OutlinedButton.icon(
+                                onPressed: () => _showResolveSheet(
+                                  context,
+                                  eventId: event.id,
+                                ),
+                                icon: const Icon(Icons.task_alt_outlined),
+                                label: const Text('Resolver'),
+                              ),
+                            )
+                          : null,
+                      confirmAction: event.status == 'PENDING'
+                          ? FutureBuilder<Variant>(
+                              future: widget.variantForCircle(
+                                patient.patientId,
+                              ),
+                              builder: (context, snapshot) {
+                                if (snapshot.hasError) {
+                                  return const Text(
+                                    'No se pudo obtener la variante de confirmación.',
+                                  );
+                                }
+                                if (!snapshot.hasData) {
+                                  return const SizedBox(
+                                    height: 48,
+                                    child: Center(
+                                      child: CircularProgressIndicator(),
+                                    ),
+                                  );
+                                }
+                                Future<void> confirm() =>
+                                    widget.onConfirmEvent(event.id);
+                                return snapshot.data == Variant.b
+                                    ? HoldToConfirmButton(onConfirm: confirm)
+                                    : CarePrimaryButton(
+                                        label: 'Confirmar evento',
+                                        icon: Icons.check_circle_outline,
+                                        onPressed: () => confirm(),
+                                      );
+                              },
+                            )
                           : null,
                     ),
                     const SizedBox(height: 14),
@@ -141,6 +252,107 @@ class _CaregiverAgendaPageState extends State<CaregiverAgendaPage> {
       context: context,
       isScrollControlled: true,
       builder: (_) => _EventFormSheet(event: event, onSave: widget.onSaveEvent),
+    );
+  }
+
+  void _showResolveSheet(BuildContext context, {required String eventId}) {
+    var selectedReason = ResolveReason.patientRefused;
+    var saving = false;
+    String? error;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Resolver evento', style: AppTextStyles.titleLarge),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Selecciona un motivo',
+                    style: AppTextStyles.bodyLarge.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  RadioGroup<ResolveReason>(
+                    groupValue: selectedReason,
+                    onChanged: (value) {
+                      if (!saving && value != null) {
+                        setSheetState(() => selectedReason = value);
+                      }
+                    },
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final reason in ResolveReason.values)
+                          ListTile(
+                            minVerticalPadding: 4,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Radio<ResolveReason>(value: reason),
+                            title: Text(_resolveReasonLabel(reason)),
+                            onTap: saving
+                                ? null
+                                : () => setSheetState(
+                                    () => selectedReason = reason,
+                                  ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 8),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        error!,
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          color: AppColors.redDark,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  CarePrimaryButton(
+                    label: saving ? 'Resolviendo...' : 'Confirmar motivo',
+                    icon: Icons.check_circle_outline,
+                    enabled: !saving,
+                    onPressed: () async {
+                      setSheetState(() {
+                        saving = true;
+                        error = null;
+                      });
+                      try {
+                        await widget.onResolveEvent(eventId, selectedReason);
+                        if (sheetContext.mounted) {
+                          Navigator.of(sheetContext).pop();
+                        }
+                      } catch (failure) {
+                        if (!sheetContext.mounted) return;
+                        setSheetState(() {
+                          error = failure is ApiException
+                              ? failure.message
+                              : 'No se pudo resolver el evento. Inténtalo nuevamente.';
+                        });
+                      } finally {
+                        if (sheetContext.mounted) {
+                          setSheetState(() => saving = false);
+                        }
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -399,6 +611,14 @@ bool _sameDay(DateTime? left, DateTime right) {
       left.day == right.day;
 }
 
+String _resolveReasonLabel(ResolveReason reason) => switch (reason) {
+  ResolveReason.patientRefused => 'La persona se negó',
+  ResolveReason.unavailable => 'No estaba disponible',
+  ResolveReason.otherCaregiverDid => 'Otro cuidador lo hizo',
+  ResolveReason.medicationUnavailable => 'Medicamento no disponible',
+  ResolveReason.other => 'Otro motivo',
+};
+
 String _dateKey(DateTime date) => '${date.year}-${date.month}-${date.day}';
 
 String _monthTitle(DateTime date) {
@@ -443,12 +663,14 @@ const _monthShortNames = [
 class _AgendaEventCard extends StatelessWidget {
   const _AgendaEventCard({
     required this.event,
-    required this.onConfirm,
+    required this.confirmAction,
+    required this.resolveAction,
     required this.onEdit,
   });
 
   final HealthEvent event;
-  final VoidCallback? onConfirm;
+  final Widget? confirmAction;
+  final Widget? resolveAction;
   final VoidCallback? onEdit;
 
   @override
@@ -521,13 +743,13 @@ class _AgendaEventCard extends StatelessWidget {
               label: const Text('Editar evento'),
             ),
           ],
-          if (onConfirm != null) ...[
+          if (confirmAction != null) ...[
             const SizedBox(height: 16),
-            CarePrimaryButton(
-              label: 'Confirmar evento',
-              icon: Icons.check_circle_outline,
-              onPressed: onConfirm,
-            ),
+            confirmAction!,
+          ],
+          if (resolveAction != null) ...[
+            const SizedBox(height: 8),
+            resolveAction!,
           ],
         ],
       ),

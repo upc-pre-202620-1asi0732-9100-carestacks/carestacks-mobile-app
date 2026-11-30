@@ -10,6 +10,10 @@ class ApiConfig {
   ///   flutter run --dart-define=API_BASE_URL=https://mi-backend.com
   static const String _override = String.fromEnvironment('API_BASE_URL');
 
+  /// Datos locales en memoria, sin backend:
+  ///   flutter run --dart-define=USE_FAKE=true
+  static const bool useFake = bool.fromEnvironment('USE_FAKE');
+
   static String get baseUrl {
     if (_override.isNotEmpty) return _override;
 

@@ -161,6 +161,17 @@ class HealthEvent {
   final String? startAt;
   final String? endAt;
 
+  HealthEvent copyWith({String? status}) => HealthEvent(
+    id: id,
+    patientId: patientId,
+    title: title,
+    description: description,
+    type: type,
+    status: status ?? this.status,
+    startAt: startAt,
+    endAt: endAt,
+  );
+
   factory HealthEvent.fromJson(Map<String, dynamic> json) {
     return HealthEvent(
       id: json['id']?.toString() ?? '',
@@ -404,6 +415,18 @@ class CaregiverDashboardData {
 
   List<DocumentItem> get documentItems =>
       documents.expand((document) => document.items).toList();
+
+  CaregiverDashboardData copyWith({List<HealthEvent>? events}) =>
+      CaregiverDashboardData(
+        user: user,
+        patients: patients,
+        activePatient: activePatient,
+        invitations: invitations,
+        notifications: notifications,
+        events: events ?? this.events,
+        documents: documents,
+        diaryEntries: diaryEntries,
+      );
 }
 
 List<String> _stringList(Object? value) {
