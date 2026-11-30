@@ -164,7 +164,7 @@ class _CaregiverLoginPageState extends State<_CaregiverLoginPage> {
               ),
               const SizedBox(height: 28),
               Text(
-                _registerMode ? 'Crear cuenta cuidador' : 'Iniciar sesión' v.1,
+                _registerMode ? 'Crear cuenta cuidador' : 'Iniciar sesión' v.1',
                 style: AppTextStyles.headlineLarge,
               ),
               const SizedBox(height: 28),
